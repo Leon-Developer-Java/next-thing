@@ -1,7 +1,9 @@
 using System;
+using System.Diagnostics;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace NextThing
 {
@@ -15,6 +17,25 @@ namespace NextThing
         internal bool Unlocked;
         internal bool Overflow { get; private set; }
         internal event EventHandler FitChanged;
+        private readonly Stopwatch scroll = new Stopwatch();
+        private readonly DispatcherTimer frames;
+        private string scrollingText;
+        private Rect scrollingBounds;
+        private double scrollingWidth;
+
+        internal CardFace()
+        {
+            frames = new DispatcherTimer(DispatcherPriority.Render, Dispatcher) {
+                Interval = TimeSpan.FromMilliseconds(1000.0 / 60)
+            };
+            frames.Tick += delegate { InvalidateVisual(); };
+            Loaded += delegate { InvalidateVisual(); };
+            Unloaded += delegate { StopScroll(); };
+            IsVisibleChanged += delegate {
+                if (IsVisible) InvalidateVisual();
+                else StopScroll();
+            };
+        }
 
         private static SolidColorBrush Ink(string html, double opacity)
         {
@@ -50,10 +71,14 @@ namespace NextThing
             dc.DrawLine(p, new Point(x, y), new Point(xx, yy));
         }
 
-        private FormattedText CompactText(Brush ink)
+        private string SingleLineText()
         {
             string message = String.Join(" ", (State.Text ?? "").Split((char[])null, StringSplitOptions.RemoveEmptyEntries));
-            return Type(message.Length == 0 ? "…" : message, State.Theme == 1 ? Song : Sans, FontWeights.SemiBold, 14, ink);
+            return message.Length == 0 ? "…" : message;
+        }
+        private FormattedText CompactText(Brush ink)
+        {
+            return Type(SingleLineText(), State.Theme == 1 ? Song : Sans, FontWeights.SemiBold, 14, ink);
         }
         internal double CompactWidth()
         {
@@ -69,19 +94,12 @@ namespace NextThing
             dc.DrawRoundedRectangle(Ink(fill, alpha), Stroke(accent, .55, 1),
                 new Rect(1, 1, w - 2, h - 2), radius, radius);
             dc.DrawEllipse(Ink(accent, 1), null, new Point(12, h / 2), 2.6, 2.6);
-            FormattedText text = CompactText(Ink(ink, 1));
-            double available = Math.Max(1, w - 32);
-            bool clipped = text.WidthIncludingTrailingWhitespace > available;
-            text.MaxTextWidth = available;
-            text.MaxLineCount = 1;
-            text.Trimming = TextTrimming.CharacterEllipsis;
-            dc.DrawText(text, new Point(23, (h - text.Height) / 2));
-            ReportOverflow(clipped);
+            DrawReminder(dc, CompactText(Ink(ink, 1)), new Rect(23, 0, Math.Max(1, w - 32), h));
         }
         protected override void OnRender(DrawingContext dc)
         {
             double w = ActualWidth, h = ActualHeight;
-            if (w < 8 || h < 8) return;
+            if (w < 8 || h < 8) { StopScroll(); return; }
             double alpha = State.Opacity / 100.0;
             if (State.TaskbarLeft) { DrawCompact(dc, w, h, alpha); return; }
             Rect body;
@@ -126,24 +144,40 @@ namespace NextThing
                 startSize = 21; weight = FontWeights.SemiBold; textColor = "#F6FBF8";
             }
 
-            string value = String.IsNullOrWhiteSpace(State.Text) ? "…" : State.Text.Trim();
-            FormattedText task = Type(value, font, weight, startSize, Ink(textColor, 1));
-            task.MaxTextWidth = body.Width;
-            for (double size = startSize; task.Height > body.Height + .1 && size > 13; )
-            {
-                size = Math.Max(13, size - 1);
-                task.SetFontSize(size);
-            }
-            bool overflow = task.Height > body.Height + .1;
+            DrawReminder(dc, Type(SingleLineText(), font, weight, startSize, Ink(textColor, 1)), body);
+            if (Unlocked) DrawHandles(dc, w, h);
+        }
+        private void StopScroll()
+        {
+            frames.Stop();
+            scroll.Reset();
+        }
+        private void DrawReminder(DrawingContext dc, FormattedText task, Rect body)
+        {
+            double width = task.WidthIncludingTrailingWhitespace;
+            bool overflow = width > body.Width;
+            double offset = 0, period = width + 32;
             if (overflow)
             {
-                task.MaxTextHeight = Math.Max(1, body.Height);
-                task.Trimming = TextTrimming.CharacterEllipsis;
+                if (IsLoaded && IsVisible)
+                {
+                    if (!scroll.IsRunning || scrollingText != State.Text || scrollingBounds != body || scrollingWidth != width)
+                    {
+                        scrollingText = State.Text;
+                        scrollingBounds = body;
+                        scrollingWidth = width;
+                        scroll.Restart();
+                    }
+                    frames.Start();
+                    offset = Math.Max(0, scroll.Elapsed.TotalSeconds - 0.9) * 40 % period;
+                }
             }
+            else StopScroll();
+            double y = body.Top + (body.Height - task.Height) / 2;
             dc.PushClip(new RectangleGeometry(body));
-            dc.DrawText(task, new Point(body.X, body.Top + Math.Max(0, (body.Height - task.Height) / 2)));
+            dc.DrawText(task, new Point(body.X + offset, y));
+            if (overflow) dc.DrawText(task, new Point(body.X + offset - period, y));
             dc.Pop();
-            if (Unlocked) DrawHandles(dc, w, h);
             ReportOverflow(overflow);
         }
         private void ReportOverflow(bool overflow)

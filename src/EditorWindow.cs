@@ -153,9 +153,7 @@ namespace NextThing
             TextBlock notice = Part<TextBlock>("Notice");
             string message = error;
             if (message == null && String.IsNullOrWhiteSpace(draft.Text)) message = "写下一件要做的事，就能保存。";
-            if (message == null && overlay.Face.Overflow) message = draft.TaskbarLeft
-                ? "任务栏只显示一行，较长的提醒会省略。可在上方查看完整文字。"
-                : "文字超出当前尺寸，末尾会显示省略号。可以放大提示窗或缩短文字。";
+            if (message == null && overlay.Face.Overflow) message = "文字超出显示宽度，将从左向右滚动。";
             notice.Text = message ?? "";
             notice.Visibility = message == null ? Visibility.Collapsed : Visibility.Visible;
         }

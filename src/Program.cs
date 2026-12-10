@@ -12,7 +12,7 @@ using Drawing = System.Drawing;
 
 [assembly: AssemblyTitle("下一件事")]
 [assembly: AssemblyDescription("可穿透鼠标的桌面提醒")]
-[assembly: AssemblyVersion("1.1.1.0")]
+[assembly: AssemblyVersion("1.1.2.0")]
 [assembly: TargetFramework(".NETFramework,Version=v4.8")]
 
 namespace NextThing
