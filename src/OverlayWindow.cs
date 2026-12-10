@@ -22,7 +22,7 @@ namespace NextThing
         private IntPtr hwnd;
         private bool unlocked, dragging, moved;
         private readonly DispatcherTimer taskbarTimer;
-        private double compactWidth;
+        private double compactWidth, compactScale;
         private Edge edge;
         private PixelPoint startCursor;
         private PixelRect startBox;
@@ -49,7 +49,6 @@ namespace NextThing
             taskbarTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
             taskbarTimer.Tick += delegate { RefreshPlacement(); };
             Closed += delegate { taskbarTimer.Stop(); ReleaseTaskbar(); };
-            if (state.TaskbarLeft) compactWidth = Face.CompactWidth();
             SourceInitialized += delegate {
                 hwnd = new WindowInteropHelper(this).Handle;
                 HwndSource.FromHwnd(hwnd).AddHook(Messages);
@@ -68,7 +67,7 @@ namespace NextThing
             Face.State = state;
             unlocked = layout && !state.TaskbarLeft;
             Face.Unlocked = unlocked;
-            if (state.TaskbarLeft) compactWidth = Face.CompactWidth();
+            compactScale = 0;
             taskbarTimer.IsEnabled = state.TaskbarLeft;
             if (hwnd != IntPtr.Zero) Native.SetOverlayInput(hwnd, unlocked);
             Cursor = unlocked ? Cursors.SizeAll : Cursors.Arrow;
@@ -80,9 +79,15 @@ namespace NextThing
             if (hwnd == IntPtr.Zero || dragging) return;
             bool compact = Face.State.TaskbarLeft;
             Display screen = Native.Resolve(compact ? "" : Face.State.Monitor);
+            Face.SyncDisplayScale(screen.Scale);
             PixelRect box;
             if (compact)
             {
+                if (compactScale != screen.Scale)
+                {
+                    compactWidth = Face.CompactWidth(screen.Scale);
+                    compactScale = screen.Scale;
+                }
                 IntPtr bar;
                 bool inside;
                 box = TaskbarDock.Locate(screen, compactWidth, out bar, out inside);
@@ -112,6 +117,7 @@ namespace NextThing
                 if (taskbar == null) taskbar = new TaskbarSurface(bar, box);
                 if (desktop.Child != null) desktop.Child = null;
                 taskbar.Present(Face, box);
+                Face.SyncDisplayScale(compactScale);
                 if (IsVisible) Hide();
                 failedParent = IntPtr.Zero;
                 return true;
@@ -209,6 +215,7 @@ namespace NextThing
                 box = Placement.Resize(startBox, dx, dy, edge, target, p.Theme);
             }
             Placement.Remember(p, target, box, edge != Edge.Move);
+            Face.SyncDisplayScale(target.Scale);
             Native.Place(hwnd, box);
         }
         private void EndDrag()

@@ -19,11 +19,13 @@ namespace NextThing
         private readonly Action<Preferences> persist;
         internal readonly FrameworkElement Panel;
         private readonly TextBox task;
+        private readonly TextBox headPause;
         private readonly Slider alpha;
         private readonly RadioButton[] themes = new RadioButton[3];
         private readonly CheckBox layout;
         private readonly Button save;
         private string error;
+        private bool pauseValid;
         private bool positioned;
 
         internal T Part<T>(string name) where T : FrameworkElement { return (T)Panel.FindName(name); }
@@ -50,10 +52,12 @@ namespace NextThing
             Panel.MaxHeight = Math.Max(100, display.Work.Height / display.Scale - 50);
             Content = Panel;
             task = Part<TextBox>("Task");
+            headPause = Part<TextBox>("HeadPause");
             alpha = Part<Slider>("Alpha");
             layout = Part<CheckBox>("LayoutMode");
             save = Part<Button>("Save");
             task.Text = draft.Text;
+            headPause.Text = draft.HeadPauseSeconds.ToString();
             alpha.Value = draft.Opacity;
             layout.IsChecked = adjust && !draft.TaskbarLeft;
             for (int i = 0; i < themes.Length; ++i)
@@ -62,7 +66,11 @@ namespace NextThing
                 themes[i].IsChecked = i == draft.Theme;
                 themes[i].Checked += delegate { Preview(); };
             }
+            SetupScrollOption("ScrollRight", ScrollMode.LoopRight);
+            SetupScrollOption("ScrollLeft", ScrollMode.LoopLeft);
+            SetupScrollOption("ScrollBounce", ScrollMode.Bounce);
             task.TextChanged += delegate { Preview(); };
+            headPause.TextChanged += delegate { Preview(); };
             alpha.ValueChanged += delegate { Preview(); };
             layout.Checked += delegate { Preview(); };
             layout.Unchecked += delegate { Preview(); };
@@ -85,6 +93,16 @@ namespace NextThing
             };
             PreviewKeyDown += Keys;
             SetTaskbarMode(draft.TaskbarLeft);
+        }
+
+        private void SetupScrollOption(string name, ScrollMode mode)
+        {
+            RadioButton option = Part<RadioButton>(name);
+            option.IsChecked = draft.Scrolling == mode;
+            option.Checked += delegate {
+                draft.Scrolling = mode;
+                Preview();
+            };
         }
 
         internal void FocusInput()
@@ -136,6 +154,10 @@ namespace NextThing
         {
             error = null;
             draft.Text = task.Text;
+            int seconds;
+            pauseValid = int.TryParse(headPause.Text, out seconds) &&
+                seconds >= Preferences.MinHeadPause && seconds <= Preferences.MaxHeadPause;
+            if (pauseValid) draft.HeadPauseSeconds = seconds;
             draft.Opacity = (int)Math.Round(alpha.Value);
             for (int i = 0; i < themes.Length; i++)
                 if (themes[i] != null && themes[i].IsChecked == true) draft.Theme = i;
@@ -144,7 +166,7 @@ namespace NextThing
             bool adjust = layout.IsChecked == true;
             Part<StackPanel>("LayoutTools").Visibility = adjust ? Visibility.Visible : Visibility.Collapsed;
             overlay.Apply(draft, adjust);
-            save.IsEnabled = !String.IsNullOrWhiteSpace(task.Text);
+            save.IsEnabled = pauseValid && !String.IsNullOrWhiteSpace(task.Text);
             UpdateNotice();
         }
         private void FitChanged(object sender, EventArgs e) { UpdateNotice(); }
@@ -152,8 +174,12 @@ namespace NextThing
         {
             TextBlock notice = Part<TextBlock>("Notice");
             string message = error;
+            if (message == null && !pauseValid)
+                message = "句首停顿请输入 " + Preferences.MinHeadPause + " 至 " + Preferences.MaxHeadPause + " 秒之间的整数。";
             if (message == null && String.IsNullOrWhiteSpace(draft.Text)) message = "写下一件要做的事，就能保存。";
-            if (message == null && overlay.Face.Overflow) message = "文字超出显示宽度，将从左向右滚动。";
+            Part<TextBlock>("ScrollHint").Text = overlay.Face.Overflow
+                ? "当前提醒超出宽度，每次回到句首时暂停，再继续滚动。"
+                : "文字超出显示宽度时才会滚动。";
             notice.Text = message ?? "";
             notice.Visibility = message == null ? Visibility.Collapsed : Visibility.Visible;
         }

@@ -12,7 +12,7 @@ using Drawing = System.Drawing;
 
 [assembly: AssemblyTitle("下一件事")]
 [assembly: AssemblyDescription("可穿透鼠标的桌面提醒")]
-[assembly: AssemblyVersion("1.1.2.0")]
+[assembly: AssemblyVersion("1.2.2.0")]
 [assembly: TargetFramework(".NETFramework,Version=v4.8")]
 
 namespace NextThing
@@ -98,6 +98,8 @@ namespace NextThing
             overlay.Start();
             SystemEvents.DisplaySettingsChanged += DisplayChanged;
             SystemEvents.UserPreferenceChanged += PreferenceChanged;
+            SystemEvents.SessionSwitch += SessionChanged;
+            SystemEvents.PowerModeChanged += PowerChanged;
         }
 
         private static bool SettingError(Exception ex)
@@ -168,6 +170,14 @@ namespace NextThing
             editor.Activate();
         }
         private void DisplayChanged(object sender, EventArgs e) { QueueRefresh(); }
+        private void SessionChanged(object sender, SessionSwitchEventArgs e)
+        {
+            if (e.Reason == SessionSwitchReason.SessionUnlock) QueueRefresh();
+        }
+        private void PowerChanged(object sender, PowerModeChangedEventArgs e)
+        {
+            if (e.Mode == PowerModes.Resume) QueueRefresh();
+        }
         private void PreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
         {
             if (e.Category == UserPreferenceCategory.Desktop || e.Category == UserPreferenceCategory.General ||
@@ -196,6 +206,8 @@ namespace NextThing
             exiting = true;
             SystemEvents.DisplaySettingsChanged -= DisplayChanged;
             SystemEvents.UserPreferenceChanged -= PreferenceChanged;
+            SystemEvents.SessionSwitch -= SessionChanged;
+            SystemEvents.PowerModeChanged -= PowerChanged;
             tray.Visible = false;
             tray.Dispose();
             menu.Dispose();

@@ -7,6 +7,8 @@ using System.Xml.Linq;
 
 namespace NextThing
 {
+    internal enum ScrollMode { LoopRight, LoopLeft, Bounce }
+
     internal static class Themes
     {
         internal static readonly string[] Names = { "墨窗", "纸签", "浮标" };
@@ -19,12 +21,15 @@ namespace NextThing
     internal sealed class Preferences
     {
         internal const string FirstText = "点托盘图标，写下下一件事";
+        internal const int DefaultHeadPause = 60, MinHeadPause = 1, MaxHeadPause = 3600;
         internal string Text = FirstText;
         internal int Theme;
         internal int Opacity = 86;
         internal string Monitor = "";
         internal bool Docked = true;
         internal bool TaskbarLeft;
+        internal ScrollMode Scrolling = ScrollMode.LoopLeft;
+        internal int HeadPauseSeconds = DefaultHeadPause;
         internal double AnchorX = 1, AnchorY = 1;
         internal double[] Width = (double[])Themes.Width.Clone();
         internal double[] Height = (double[])Themes.Height.Clone();
@@ -71,6 +76,13 @@ namespace NextThing
                 if (bool.TryParse((string)root.Attribute("docked"), out docked)) result.Docked = docked;
                 bool taskbarLeft;
                 if (bool.TryParse((string)root.Attribute("taskbarLeft"), out taskbarLeft)) result.TaskbarLeft = taskbarLeft;
+                ScrollMode scrolling;
+                if (Enum.TryParse((string)root.Attribute("scrollMode"), out scrolling) && Enum.IsDefined(typeof(ScrollMode), scrolling))
+                    result.Scrolling = scrolling;
+                int pause;
+                if (int.TryParse((string)root.Attribute("headPauseSeconds"), out pause) &&
+                    pause >= MinHeadPause && pause <= MaxHeadPause)
+                    result.HeadPauseSeconds = pause;
                 result.AnchorX = Number(root.Attribute("x"), 1, 0, 1);
                 result.AnchorY = Number(root.Attribute("y"), 1, 0, 1);
                 foreach (XElement size in root.Elements("size"))
@@ -93,6 +105,8 @@ namespace NextThing
                 new XAttribute("theme", Theme), new XAttribute("opacity", Opacity),
                 new XAttribute("monitor", Monitor), new XAttribute("docked", Docked),
                 new XAttribute("taskbarLeft", TaskbarLeft),
+                new XAttribute("scrollMode", Scrolling),
+                new XAttribute("headPauseSeconds", HeadPauseSeconds),
                 new XAttribute("x", AnchorX), new XAttribute("y", AnchorY), new XElement("text", Text),
                 Enumerable.Range(0, Themes.Names.Length).Select(i => new XElement("size",
                     new XAttribute("theme", i), new XAttribute("width", Width[i]), new XAttribute("height", Height[i]))));

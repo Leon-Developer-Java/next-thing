@@ -10,6 +10,10 @@ namespace NextThing
     // The desktop window and the design illustrations use the same vector renderer.
     internal sealed class CardFace : FrameworkElement
     {
+        private const double ScrollSpeed = 40;
+        private const double LoopGap = 32;
+        private const double BounceEndPause = 1.2;
+        private const double FrameInterval = 1.0 / 60;
         private static readonly CultureInfo Chinese = CultureInfo.GetCultureInfo("zh-CN");
         private static readonly FontFamily Sans = new FontFamily("Microsoft YaHei UI, Microsoft YaHei, Segoe UI");
         private static readonly FontFamily Song = new FontFamily("SimSun, Microsoft YaHei UI");
@@ -22,13 +26,18 @@ namespace NextThing
         private string scrollingText;
         private Rect scrollingBounds;
         private double scrollingWidth;
+        private ScrollMode activeScrollMode;
+        private int activeHeadPause;
+        private double displayScale;
+        private double renderedHostScale;
 
         internal CardFace()
         {
-            frames = new DispatcherTimer(DispatcherPriority.Render, Dispatcher) {
-                Interval = TimeSpan.FromMilliseconds(1000.0 / 60)
+            frames = new DispatcherTimer(DispatcherPriority.Render, Dispatcher);
+            frames.Tick += delegate {
+                frames.Stop();
+                InvalidateVisual();
             };
-            frames.Tick += delegate { InvalidateVisual(); };
             Loaded += delegate { InvalidateVisual(); };
             Unloaded += delegate { StopScroll(); };
             IsVisibleChanged += delegate {
@@ -49,11 +58,27 @@ namespace NextThing
         {
             return new Pen(Ink(color, alpha), width);
         }
-        private FormattedText Type(string text, FontFamily face, FontWeight weight, double size, Brush ink)
+        private double HostScale()
         {
+            PresentationSource source = PresentationSource.FromVisual(this);
+            return source != null && source.CompositionTarget != null
+                ? source.CompositionTarget.TransformToDevice.M11
+                : VisualTreeHelper.GetDpi(this).DpiScaleX;
+        }
+        internal void SyncDisplayScale(double scale)
+        {
+            if (displayScale == scale && renderedHostScale == HostScale()) return;
+            displayScale = scale;
+            InvalidateVisual();
+        }
+        private FormattedText Type(string text, FontFamily face, FontWeight weight, double size, Brush ink,
+            double pixelsPerDip = 0)
+        {
+            if (pixelsPerDip <= 0)
+                pixelsPerDip = displayScale > 0 ? displayScale : VisualTreeHelper.GetDpi(this).PixelsPerDip;
             return new FormattedText(text, Chinese, FlowDirection.LeftToRight,
                 new Typeface(face, FontStyles.Normal, weight, FontStretches.Normal),
-                size, ink, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+                size, ink, pixelsPerDip);
         }
         private static StreamGeometry Shape(params Point[] points)
         {
@@ -76,13 +101,13 @@ namespace NextThing
             string message = String.Join(" ", (State.Text ?? "").Split((char[])null, StringSplitOptions.RemoveEmptyEntries));
             return message.Length == 0 ? "…" : message;
         }
-        private FormattedText CompactText(Brush ink)
+        private FormattedText CompactText(Brush ink, double pixelsPerDip = 0)
         {
-            return Type(SingleLineText(), State.Theme == 1 ? Song : Sans, FontWeights.SemiBold, 14, ink);
+            return Type(SingleLineText(), State.Theme == 1 ? Song : Sans, FontWeights.SemiBold, 14, ink, pixelsPerDip);
         }
-        internal double CompactWidth()
+        internal double CompactWidth(double pixelsPerDip)
         {
-            return Math.Ceiling(CompactText(Brushes.Black).WidthIncludingTrailingWhitespace + 36);
+            return Math.Ceiling(CompactText(Brushes.Black, pixelsPerDip).WidthIncludingTrailingWhitespace + 36);
         }
         private void DrawCompact(DrawingContext dc, double w, double h, double alpha)
         {
@@ -98,7 +123,22 @@ namespace NextThing
         }
         protected override void OnRender(DrawingContext dc)
         {
-            double w = ActualWidth, h = ActualHeight;
+            // Explorer and the child composition target can update their DPI at different times.
+            // Keep the drawn size at the display DPI, even while the WPF target catches up.
+            renderedHostScale = HostScale();
+            double correction = displayScale > 0 && renderedHostScale > 0 ? displayScale / renderedHostScale : 1;
+            if (correction == 1) DrawCard(dc, ActualWidth, ActualHeight);
+            else
+            {
+                ScaleTransform scale = new ScaleTransform(correction, correction);
+                scale.Freeze();
+                dc.PushTransform(scale);
+                DrawCard(dc, ActualWidth / correction, ActualHeight / correction);
+                dc.Pop();
+            }
+        }
+        private void DrawCard(DrawingContext dc, double w, double h)
+        {
             if (w < 8 || h < 8) { StopScroll(); return; }
             double alpha = State.Opacity / 100.0;
             if (State.TaskbarLeft) { DrawCompact(dc, w, h, alpha); return; }
@@ -152,31 +192,68 @@ namespace NextThing
             frames.Stop();
             scroll.Reset();
         }
+        internal static double ScrollOffset(ScrollMode mode, double textWidth, double viewportWidth,
+            double seconds, int headPause, out double wait)
+        {
+            wait = 0;
+            if (textWidth <= viewportWidth) return 0;
+            if (mode == ScrollMode.Bounce)
+            {
+                double distance = textWidth - viewportWidth;
+                double travelTime = distance / ScrollSpeed;
+                double endArrival = headPause + travelTime;
+                double returnStart = endArrival + BounceEndPause;
+                double cycle = returnStart + travelTime;
+                double phase = seconds % cycle;
+                if (phase < headPause) { wait = headPause - phase; return 0; }
+                if (phase < endArrival) return -(phase - headPause) * ScrollSpeed;
+                if (phase < returnStart) { wait = returnStart - phase; return -distance; }
+                return -(cycle - phase) * ScrollSpeed;
+            }
+            double loopPhase = seconds % (headPause + (textWidth + LoopGap) / ScrollSpeed);
+            if (loopPhase < headPause) { wait = headPause - loopPhase; return 0; }
+            double travel = (loopPhase - headPause) * ScrollSpeed;
+            return mode == ScrollMode.LoopLeft ? -travel : travel;
+        }
         private void DrawReminder(DrawingContext dc, FormattedText task, Rect body)
         {
             double width = task.WidthIncludingTrailingWhitespace;
             bool overflow = width > body.Width;
-            double offset = 0, period = width + 32;
-            if (overflow)
+            ScrollMode mode = State.Scrolling;
+            int headPause = State.HeadPauseSeconds;
+            double elapsed = 0;
+            if (overflow && IsLoaded && IsVisible)
             {
-                if (IsLoaded && IsVisible)
+                if (!scroll.IsRunning || scrollingText != State.Text || scrollingBounds != body ||
+                    scrollingWidth != width || activeScrollMode != mode || activeHeadPause != headPause)
                 {
-                    if (!scroll.IsRunning || scrollingText != State.Text || scrollingBounds != body || scrollingWidth != width)
-                    {
-                        scrollingText = State.Text;
-                        scrollingBounds = body;
-                        scrollingWidth = width;
-                        scroll.Restart();
-                    }
-                    frames.Start();
-                    offset = Math.Max(0, scroll.Elapsed.TotalSeconds - 0.9) * 40 % period;
+                    scrollingText = State.Text;
+                    scrollingBounds = body;
+                    scrollingWidth = width;
+                    activeScrollMode = mode;
+                    activeHeadPause = headPause;
+                    scroll.Restart();
                 }
+                elapsed = scroll.Elapsed.TotalSeconds;
             }
             else StopScroll();
+            double wait;
+            double offset = ScrollOffset(mode, width, body.Width, elapsed, headPause, out wait);
+            if (scroll.IsRunning)
+            {
+                frames.Stop();
+                frames.Interval = TimeSpan.FromSeconds(Math.Max(FrameInterval, wait));
+                frames.Start();
+            }
             double y = body.Top + (body.Height - task.Height) / 2;
             dc.PushClip(new RectangleGeometry(body));
             dc.DrawText(task, new Point(body.X + offset, y));
-            if (overflow) dc.DrawText(task, new Point(body.X + offset - period, y));
+            if (overflow && mode != ScrollMode.Bounce)
+            {
+                double repeat = width + LoopGap;
+                double adjacent = offset + (mode == ScrollMode.LoopLeft ? repeat : -repeat);
+                dc.DrawText(task, new Point(body.X + adjacent, y));
+            }
             dc.Pop();
             ReportOverflow(overflow);
         }

@@ -60,6 +60,10 @@
         </Setter.Value>
       </Setter>
     </Style>
+    <Style x:Key="ScrollOption" TargetType="RadioButton" BasedOn="{StaticResource Theme}">
+      <Setter Property="GroupName" Value="Scrolling"/>
+      <Setter Property="MinHeight" Value="33"/>
+    </Style>
   </ScrollViewer.Resources>
   <StackPanel Margin="23,18,23,19">
     <TextBlock Text="编辑提醒" FontSize="23" FontWeight="SemiBold" Margin="0,0,0,17"/>
@@ -105,6 +109,28 @@
         </StackPanel>
       </RadioButton>
     </UniformGrid>
+    <TextBlock Text="滚动方式" Style="{StaticResource Label}" Margin="0,14,0,7"/>
+    <UniformGrid Rows="1" Columns="3">
+      <RadioButton x:Name="ScrollRight" Style="{StaticResource ScrollOption}" Margin="0,0,4,0"
+                   AutomationProperties.Name="向右循环" ToolTip="文字向右移动，移出后从左侧接续。">
+        <TextBlock Text="→  向右循环"/>
+      </RadioButton>
+      <RadioButton x:Name="ScrollLeft" Style="{StaticResource ScrollOption}" Margin="4,0"
+                   AutomationProperties.Name="向左循环" ToolTip="文字向左移动，从句首依次看到句尾，再从右侧接续。">
+        <TextBlock Text="←  向左循环"/>
+      </RadioButton>
+      <RadioButton x:Name="ScrollBounce" Style="{StaticResource ScrollOption}" Margin="4,0,0,0"
+                   AutomationProperties.Name="往返停顿" ToolTip="到句尾短暂停留，再向右返回句首。句首停顿时间可调。">
+        <TextBlock Text="↔  往返停顿"/>
+      </RadioButton>
+    </UniformGrid>
+    <StackPanel Orientation="Horizontal" Margin="0,9,0,0">
+      <TextBlock Text="句首停顿" Style="{StaticResource Label}" Margin="0,0,9,0"/>
+      <TextBox x:Name="HeadPause" Width="58" Padding="6,3" FontSize="13" MaxLength="12"
+               AutomationProperties.Name="句首停顿（秒）"/>
+      <TextBlock Text="秒" FontSize="12" Margin="7,0,0,0"/>
+    </StackPanel>
+    <TextBlock x:Name="ScrollHint" TextWrapping="Wrap" FontSize="12" Foreground="#52645C" Margin="0,6,0,0"/>
     <DockPanel Margin="0,14,0,3">
       <TextBlock Text="背景不透明度" Style="{StaticResource Label}"/>
       <TextBlock x:Name="AlphaValue" HorizontalAlignment="Right" FontSize="12" Foreground="#506158"/>
