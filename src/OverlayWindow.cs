@@ -21,6 +21,8 @@ namespace NextThing
         private DateTime retryAfter;
         private IntPtr hwnd;
         private bool unlocked, dragging, moved;
+        private IntPtr pressedLabel;
+        internal event Action LabelClicked;
         private readonly DispatcherTimer taskbarTimer;
         private double compactWidth, compactScale;
         private Edge edge;
@@ -69,8 +71,8 @@ namespace NextThing
             Face.Unlocked = unlocked;
             compactScale = 0;
             taskbarTimer.IsEnabled = state.TaskbarLeft;
-            if (hwnd != IntPtr.Zero) Native.SetOverlayInput(hwnd, unlocked);
-            Cursor = unlocked ? Cursors.SizeAll : Cursors.Arrow;
+            if (hwnd != IntPtr.Zero) Native.SetOverlayInput(hwnd, unlocked || state.TaskbarLeft);
+            Cursor = unlocked ? Cursors.SizeAll : state.TaskbarLeft ? Cursors.Hand : Cursors.Arrow;
             RefreshPlacement();
             Face.InvalidateVisual();
         }
@@ -95,13 +97,19 @@ namespace NextThing
                 {
                     // A child follows its parent during auto-hide and shell animations.
                     if (taskbar != null && !taskbar.AttachedTo(bar)) ReleaseTaskbar();
+                    if (taskbar != null) Face.SetHostHidden(true);
                     if (IsVisible) Hide();
                     return;
                 }
+                Face.SetHostHidden(false);
                 if (inside && ShowInTaskbarSlot(bar, box)) return;
                 if (inside) box = TaskbarDock.AboveBar(screen, box.Width, Native.Bounds(bar).Top);
             }
-            else box = Placement.For(Face.State, screen);
+            else
+            {
+                Face.SetHostHidden(false);
+                box = Placement.For(Face.State, screen);
+            }
             ReleaseTaskbar();
             if (desktop.Child == null) desktop.Child = Face;
             if (Native.Bounds(hwnd) != box) Native.Place(hwnd, box);
@@ -114,7 +122,7 @@ namespace NextThing
             if (taskbar == null && failedParent == bar && DateTime.UtcNow < retryAfter) return false;
             try
             {
-                if (taskbar == null) taskbar = new TaskbarSurface(bar, box);
+                if (taskbar == null) taskbar = new TaskbarSurface(bar, box, LabelInput);
                 if (desktop.Child != null) desktop.Child = null;
                 taskbar.Present(Face, box);
                 Face.SyncDisplayScale(compactScale);
@@ -138,6 +146,7 @@ namespace NextThing
         }
         private IntPtr Messages(IntPtr handle, int message, IntPtr w, IntPtr l, ref bool handled)
         {
+            if (Face.State.TaskbarLeft) return LabelInput(handle, message, w, l, ref handled);
             if (message == 0x0021) { handled = true; return new IntPtr(3); } // MA_NOACTIVATE
             if (message == 0x0084 && !unlocked) { handled = true; return new IntPtr(-1); } // HTTRANSPARENT
             if (!unlocked) return IntPtr.Zero;
@@ -161,6 +170,41 @@ namespace NextThing
             else if (message == 0x0200)
             {
                 Cursor = CursorFor(EdgeAt(point, Native.Bounds(hwnd), Native.At(point)));
+            }
+            return IntPtr.Zero;
+        }
+
+        // Only the compact label accepts clicks. Never activate Explorer or focus the label.
+        private IntPtr LabelInput(IntPtr handle, int message, IntPtr w, IntPtr l, ref bool handled)
+        {
+            switch (message)
+            {
+                case 0x0084: handled = true; return new IntPtr(1); // HTCLIENT
+                case 0x0021: handled = true; return new IntPtr(3); // MA_NOACTIVATE
+                case 0x0020:
+                    System.Windows.Forms.Cursor.Current = System.Windows.Forms.Cursors.Hand;
+                    handled = true;
+                    return new IntPtr(1);
+                case 0x0201: // WM_LBUTTONDOWN
+                    pressedLabel = handle;
+                    Native.SetCapture(handle);
+                    handled = true;
+                    break;
+                case 0x0215: // WM_CAPTURECHANGED
+                    if (pressedLabel == handle) pressedLabel = IntPtr.Zero;
+                    break;
+                case 0x0202:
+                    if (pressedLabel != handle) break;
+                    pressedLabel = IntPtr.Zero;
+                    if (Native.GetCapture() == handle) Native.ReleaseCapture();
+                    int xy = unchecked((int)l.ToInt64());
+                    var point = new PixelPoint((short)xy, (short)(xy >> 16));
+                    if (Native.ClientToScreen(handle, ref point) && Native.Bounds(handle).Contains(point))
+                        Dispatcher.BeginInvoke(new Action(delegate {
+                            if (Face.State.TaskbarLeft && LabelClicked != null) LabelClicked();
+                        }));
+                    handled = true;
+                    break;
             }
             return IntPtr.Zero;
         }

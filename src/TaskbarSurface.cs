@@ -15,27 +15,21 @@ namespace NextThing
         private readonly IntPtr parent;
         private bool shown;
 
-        internal TaskbarSurface(IntPtr parent, Rectangle screenBox)
+        internal TaskbarSurface(IntPtr parent, Rectangle screenBox, HwndSourceHook input)
         {
             this.parent = parent;
             Rectangle client = ToClient(screenBox);
-            const int child = 0x40000000, disabled = 0x08000000, clipSiblings = 0x04000000;
+            const int child = 0x40000000, clipSiblings = 0x04000000;
             HwndSourceParameters settings = new HwndSourceParameters("下一件事 · 任务栏提醒", client.Width, client.Height) {
                 ParentWindow = parent, PositionX = client.Left, PositionY = client.Top,
-                WindowStyle = child | disabled | clipSiblings,
-                ExtendedWindowStyle = Native.Transparent | Native.NoActivate | 0x0004, // WS_EX_NOPARENTNOTIFY
+                WindowStyle = child | clipSiblings,
+                ExtendedWindowStyle = Native.NoActivate | 0x0004, // WS_EX_NOPARENTNOTIFY
                 UsesPerPixelTransparency = true, TreatAsInputRoot = false,
-                AcquireHwndFocusInMenuMode = false, HwndSourceHook = PassInput
+                AcquireHwndFocusInMenuMode = false, HwndSourceHook = input
             };
             source = new HwndSource(settings);
             source.SizeToContent = SizeToContent.Manual;
             source.CompositionTarget.BackgroundColor = Colors.Transparent;
-        }
-        private static IntPtr PassInput(IntPtr hwnd, int message, IntPtr w, IntPtr l, ref bool handled)
-        {
-            if (message == 0x0084) { handled = true; return new IntPtr(-1); } // HTTRANSPARENT
-            if (message == 0x0021) { handled = true; return new IntPtr(3); }  // MA_NOACTIVATE
-            return IntPtr.Zero;
         }
         internal IntPtr Handle { get { return source.IsDisposed ? IntPtr.Zero : source.Handle; } }
         internal bool AttachedTo(IntPtr bar)

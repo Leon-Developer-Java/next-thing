@@ -13,13 +13,6 @@ namespace NextThing
         [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr parent, EnumWindowProc callback, IntPtr data);
         [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
 
-        private static string ClassName(IntPtr hwnd)
-        {
-            StringBuilder text = new StringBuilder(128);
-            GetClassName(hwnd, text, text.Capacity);
-            return text.ToString();
-        }
-
         internal static Rectangle Locate(Display screen, double requestedWidth, out IntPtr bar, out bool inside)
         {
             inside = false;
@@ -30,9 +23,11 @@ namespace NextThing
             int groupLeft = bounds.Right;
             int widgetsRight = bounds.Left;
             bool groupKnown = false;
+            StringBuilder className = new StringBuilder(128);
             EnumChildWindows(bar, delegate(IntPtr child, IntPtr ignored) {
                 if (!IsWindowVisible(child)) return true;
-                string cls = ClassName(child);
+                if (GetClassName(child, className, className.Capacity) == 0) return true;
+                string cls = className.ToString();
                 bool group = cls == "MSTaskSwWClass" || cls == "MSTaskListWClass" ||
                     cls == "ReBarWindow32" || cls == "Start" || cls == "TraySearchControl";
                 bool widget = cls.IndexOf("Widget", StringComparison.OrdinalIgnoreCase) >= 0;

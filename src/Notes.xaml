@@ -1,0 +1,176 @@
+<Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Background="#FFFFFF" BorderBrush="#BCCFC8" BorderThickness="1" UseLayoutRounding="True">
+  <Border.Resources>
+    <Style TargetType="Button">
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="MinHeight" Value="32"/>
+      <Setter Property="MinWidth" Value="32"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="Padding" Value="8,4"/>
+      <Setter Property="Foreground" Value="#354F48"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Tile" Padding="{TemplateBinding Padding}" Background="{TemplateBinding Background}"
+                    BorderBrush="Transparent" BorderThickness="1" CornerRadius="6">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Tile" Property="Background" Value="#E2EEE9"/></Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter TargetName="Tile" Property="Background" Value="#CDE5DB"/></Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Tile" Property="BorderBrush" Value="#49A489"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Tile" Property="Opacity" Value=".46"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="Tab" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Margin" Value="0,11,4,11"/>
+      <Setter Property="Padding" Value="11,4"/>
+      <Setter Property="FontSize" Value="14"/>
+      <Style.Triggers>
+        <Trigger Property="Tag" Value="active">
+          <Setter Property="Background" Value="#CDE9DD"/>
+          <Setter Property="Foreground" Value="#085944"/>
+          <Setter Property="FontWeight" Value="SemiBold"/>
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="Icon" TargetType="TextBlock">
+      <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
+      <Setter Property="FontSize" Value="15"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style TargetType="TextBox">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Foreground" Value="#1C332E"/>
+      <Setter Property="CaretBrush" Value="#00765E"/>
+      <Setter Property="SelectionBrush" Value="#68BEA3"/>
+      <Setter Property="ContextMenuService.IsEnabled" Value="True"/>
+    </Style>
+  </Border.Resources>
+  <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="58"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
+    <DockPanel x:Name="Header" Background="#F1F7F4" LastChildFill="True">
+      <Button DockPanel.Dock="Right" x:Name="Dismiss" ToolTip="保存并关闭 (Esc)" AutomationProperties.Name="关闭" Margin="2,12,12,12">
+        <TextBlock Style="{StaticResource Icon}" Text="&#xE711;" FontSize="13"/>
+      </Button>
+      <Button DockPanel.Dock="Right" x:Name="Pin" ToolTip="置顶记事本" AutomationProperties.Name="置顶记事本" Margin="0,12,2,12">
+        <TextBlock x:Name="PinIcon" Style="{StaticResource Icon}" Text="&#xE718;"/>
+      </Button>
+      <Button x:Name="Notebook" Style="{StaticResource Tab}" Tag="active" Margin="10,11,4,11" ToolTip="快速记事 (Ctrl+1)" AutomationProperties.Name="快速记事">
+        <StackPanel Orientation="Horizontal">
+          <TextBlock Style="{StaticResource Icon}" Text="&#xE70B;" FontSize="16" Margin="0,0,7,0"/>
+          <TextBlock Text="快速记事"/>
+        </StackPanel>
+      </Button>
+      <Button x:Name="Settings" Style="{StaticResource Tab}" ToolTip="提醒设置 (Ctrl+2)" AutomationProperties.Name="提醒设置">
+        <StackPanel Orientation="Horizontal">
+          <TextBlock Style="{StaticResource Icon}" Text="&#xE713;" FontSize="16" Margin="0,0,6,0"/>
+          <TextBlock Text="提醒设置"/>
+        </StackPanel>
+      </Button>
+      <Border x:Name="DragArea" Background="Transparent"/>
+    </DockPanel>
+    <Grid Grid.Row="1" x:Name="EditorHost" Visibility="Collapsed"/>
+    <Grid Grid.Row="1" x:Name="Writing">
+      <Grid.RowDefinitions><RowDefinition Height="47"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+      <DockPanel Margin="19,0,10,0">
+        <Button x:Name="New" DockPanel.Dock="Right" ToolTip="保存当前笔记，另写一篇 (Ctrl+N)" AutomationProperties.Name="新建笔记">
+          <StackPanel Orientation="Horizontal">
+            <TextBlock Style="{StaticResource Icon}" Text="&#xE710;" FontSize="13" Margin="0,0,6,0"/>
+            <TextBlock Text="新建"/>
+          </StackPanel>
+        </Button>
+        <Button x:Name="History" DockPanel.Dock="Right" ToolTip="搜索历史笔记 (Ctrl+F)" AutomationProperties.Name="历史笔记">
+          <StackPanel Orientation="Horizontal">
+            <TextBlock Style="{StaticResource Icon}" Text="&#xE81C;" Margin="0,0,6,0"/>
+            <TextBlock Text="历史"/>
+          </StackPanel>
+        </Button>
+        <TextBlock x:Name="Date" FontSize="12" Foreground="#637B72" VerticalAlignment="Center"/>
+      </DockPanel>
+      <Grid Grid.Row="1" Margin="16,1,8,10">
+        <TextBox x:Name="Body" Padding="0,2,7,8" FontSize="16" TextBlock.LineHeight="27"
+                 TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" AcceptsReturn="True" AcceptsTab="False"
+                 AutomationProperties.Name="笔记正文" UndoLimit="100" AllowDrop="False"/>
+        <StackPanel x:Name="Hint" Margin="4,5,0,0" IsHitTestVisible="False">
+          <TextBlock Text="第一行写标题，换行写正文…" Foreground="#748780" FontSize="16"/>
+          <TextBlock Text="连续摘抄时，点「追加摘录」自动另起一段。" Foreground="#72827D" Margin="0,10,0,0" FontSize="13" TextWrapping="Wrap"/>
+        </StackPanel>
+      </Grid>
+      <Border Grid.Row="2" BorderBrush="#E4EBE7" BorderThickness="0,1,0,0" Background="#FAFCFB" Padding="16,11,14,11">
+        <DockPanel>
+          <Button x:Name="Append" DockPanel.Dock="Right" Background="#106C56" Foreground="White"
+                  ToolTip="在末尾另起一段，粘贴剪贴板文字 (Ctrl+Shift+V)" AutomationProperties.Name="追加摘录">
+            <Button.Template>
+              <ControlTemplate TargetType="Button">
+                <Border x:Name="Tile" Background="{TemplateBinding Background}" CornerRadius="7" Padding="13,8">
+                  <ContentPresenter/>
+                </Border>
+                <ControlTemplate.Triggers>
+                  <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Tile" Property="Background" Value="#085844"/></Trigger>
+                  <Trigger Property="IsPressed" Value="True"><Setter TargetName="Tile" Property="Opacity" Value=".8"/></Trigger>
+                </ControlTemplate.Triggers>
+              </ControlTemplate>
+            </Button.Template>
+            <StackPanel Orientation="Horizontal">
+              <TextBlock Style="{StaticResource Icon}" Text="&#xE77F;" Margin="0,0,7,0"/>
+              <TextBlock Text="追加摘录" FontWeight="SemiBold"/>
+            </StackPanel>
+          </Button>
+          <Button x:Name="More" DockPanel.Dock="Right" Margin="0,0,9,0" ToolTip="更多操作" AutomationProperties.Name="更多操作">
+            <TextBlock Style="{StaticResource Icon}" Text="&#xE712;"/>
+          </Button>
+          <Button x:Name="Copy" DockPanel.Dock="Right" ToolTip="复制全文" AutomationProperties.Name="复制全文">
+            <TextBlock Style="{StaticResource Icon}" Text="&#xE8C8;"/>
+          </Button>
+          <StackPanel VerticalAlignment="Center" Orientation="Horizontal">
+            <TextBlock x:Name="Status" FontSize="12" Foreground="#26715E" VerticalAlignment="Center"/>
+            <TextBlock x:Name="Count" Margin="10,0,0,0" FontSize="12" Foreground="#637971" VerticalAlignment="Center"/>
+          </StackPanel>
+        </DockPanel>
+      </Border>
+    </Grid>
+    <Grid Grid.Row="1" x:Name="Library" Visibility="Collapsed" Margin="15,12,15,12">
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+      <DockPanel>
+        <Button x:Name="Back" ToolTip="返回记事 (Esc)" AutomationProperties.Name="返回记事" Margin="0,0,9,0">
+          <TextBlock Style="{StaticResource Icon}" Text="&#xE72B;"/>
+        </Button>
+        <Border Background="#F4F7F6" BorderBrush="#CEE0D9" BorderThickness="1" CornerRadius="6" Padding="9,6">
+          <DockPanel>
+            <TextBlock Style="{StaticResource Icon}" Text="&#xE721;" Foreground="#57766A" Margin="0,0,7,0"/>
+            <Grid>
+              <TextBox x:Name="Query" AutomationProperties.Name="搜索历史笔记"/>
+              <TextBlock x:Name="SearchHint" IsHitTestVisible="False" Text="搜索笔记全文" Foreground="#637B72" Margin="3,0" VerticalAlignment="Center"/>
+            </Grid>
+          </DockPanel>
+        </Border>
+      </DockPanel>
+      <TextBlock x:Name="Total" Grid.Row="1" Foreground="#536F64" FontSize="12" Margin="6,14,0,7"/>
+      <ListBox x:Name="Results" Grid.Row="2" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+               HorizontalContentAlignment="Stretch" AutomationProperties.Name="笔记列表" Cursor="Hand">
+        <ListBox.ItemTemplate>
+          <DataTemplate>
+            <Border BorderBrush="#E5EBE8" BorderThickness="0,0,0,1" Padding="4,9">
+              <StackPanel>
+                <TextBlock Text="{Binding When}" Foreground="#317562" FontSize="12"/>
+                <TextBlock Text="{Binding Title}" ToolTip="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" FontSize="14" Margin="0,5,0,0" Foreground="#1D342D"/>
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </Grid>
+    <Border x:Name="Notice" Grid.Row="2" Visibility="Collapsed" Background="#FFF3D7" Padding="15,9">
+      <TextBlock x:Name="Message" Foreground="#743E11" FontSize="13" TextWrapping="Wrap"/>
+    </Border>
+  </Grid>
+</Border>

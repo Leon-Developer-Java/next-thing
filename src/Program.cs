@@ -11,8 +11,8 @@ using Forms = System.Windows.Forms;
 using Drawing = System.Drawing;
 
 [assembly: AssemblyTitle("下一件事")]
-[assembly: AssemblyDescription("可穿透鼠标的桌面提醒")]
-[assembly: AssemblyVersion("1.2.2.0")]
+[assembly: AssemblyDescription("桌面提醒与快速记事")]
+[assembly: AssemblyVersion("1.3.2.0")]
 [assembly: TargetFramework(".NETFramework,Version=v4.8")]
 
 namespace NextThing
@@ -36,6 +36,9 @@ namespace NextThing
                 }
                 try
                 {
+                    // A small transparent label doesn't need a process-wide D3D device.
+                    System.Windows.Media.RenderOptions.ProcessRenderMode =
+                        System.Windows.Interop.RenderMode.SoftwareOnly;
                     Application app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                     string file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                         "NextThing", "settings.xml");
@@ -43,7 +46,7 @@ namespace NextThing
                     {
                         RegisteredWaitHandle reopen = ThreadPool.RegisterWaitForSingleObject(edit, delegate {
                             if (!app.Dispatcher.HasShutdownStarted)
-                                app.Dispatcher.BeginInvoke(new Action(delegate { controller.OpenEditor(false); }));
+                                app.Dispatcher.BeginInvoke(new Action(controller.OpenNotes));
                         }, null, Timeout.Infinite, false);
                         try { app.Run(); }
                         finally { reopen.Unregister(null); }
@@ -65,7 +68,7 @@ namespace NextThing
         private readonly Drawing.Icon icon;
         private readonly OverlayWindow overlay;
         private Preferences saved;
-        private EditorWindow editor;
+        private NotesWindow notes;
         private bool exiting, refreshQueued;
 
         internal TrayApp(Application app, string path, LoginStartup loginStartup = null)
@@ -77,7 +80,8 @@ namespace NextThing
                 icon = new Drawing.Icon(image, Forms.SystemInformation.SmallIconSize);
             startup = loginStartup ?? new LoginStartup(Registry.CurrentUser, LoginStartup.RunKey, Forms.Application.ExecutablePath);
             menu = new Forms.ContextMenuStrip { ShowImageMargin = false, ShowCheckMargin = true };
-            menu.Items.Add("编辑提醒…", null, delegate { OpenEditor(false); });
+            menu.Items.Add("快速记事", null, delegate { OpenNotes(); });
+            menu.Items.Add("⚙ 提醒设置…", null, delegate { OpenEditor(false); });
             layoutItem = (Forms.ToolStripMenuItem)menu.Items.Add("调整位置与大小…", null, delegate { OpenEditor(true); });
             menu.Items.Add(new Forms.ToolStripSeparator());
             taskbarItem = (Forms.ToolStripMenuItem)menu.Items.Add("显示在任务栏左侧", null, delegate { ToggleTaskbar(); });
@@ -90,16 +94,43 @@ namespace NextThing
             menu.Items.Add(new Forms.ToolStripSeparator());
             menu.Items.Add("退出", null, delegate { Exit(); });
             tray = new Forms.NotifyIcon {
-                Icon = icon, Text = "下一件事 · 单击编辑", ContextMenuStrip = menu, Visible = true };
+                Icon = icon, Text = "下一件事 · 单击快速记事，点齿轮编辑提醒", ContextMenuStrip = menu, Visible = true };
             tray.MouseClick += delegate(object sender, Forms.MouseEventArgs e) {
-                if (e.Button == Forms.MouseButtons.Left) OpenEditor(false);
+                if (e.Button == Forms.MouseButtons.Left) OpenNotes();
             };
             overlay = new OverlayWindow(saved);
+            overlay.LabelClicked += OpenNotes;
             overlay.Start();
             SystemEvents.DisplaySettingsChanged += DisplayChanged;
             SystemEvents.UserPreferenceChanged += PreferenceChanged;
             SystemEvents.SessionSwitch += SessionChanged;
             SystemEvents.PowerModeChanged += PowerChanged;
+            app.SessionEnding += SessionEnding;
+        }
+
+        internal void OpenNotes()
+        {
+            if (exiting || app.Dispatcher.HasShutdownStarted) return;
+            EnsureNotebook();
+            notes.Reveal();
+        }
+
+        private void EnsureNotebook()
+        {
+            if (notes == null)
+            {
+                notes = new NotesWindow(Path.Combine(Path.GetDirectoryName(path), "Notes"),
+                    delegate { OpenEditor(false); }, saved.TaskbarLeft ? overlay.DisplayHandle : IntPtr.Zero);
+                notes.PreviewEnded += delegate {
+                    if (!exiting && !app.Dispatcher.HasShutdownStarted) overlay.Apply(saved, false);
+                };
+                notes.Closed += delegate { notes = null; };
+            }
+        }
+
+        private void SessionEnding(object sender, SessionEndingCancelEventArgs e)
+        {
+            if (notes != null && !notes.Flush()) e.Cancel = true;
         }
 
         private static bool SettingError(Exception ex)
@@ -145,29 +176,19 @@ namespace NextThing
             saved = next;
             taskbarItem.Checked = saved.TaskbarLeft;
             layoutItem.Enabled = !saved.TaskbarLeft;
-            if (editor != null) editor.SetTaskbarMode(saved.TaskbarLeft);
-            else overlay.Apply(saved, false);
+            if (notes != null && notes.Editor != null) notes.Editor.SetTaskbarMode(saved.TaskbarLeft);
+            if (notes == null || !notes.Editing) overlay.Apply(saved, false);
         }
 
         internal void OpenEditor(bool layout)
         {
             if (exiting || app.Dispatcher.HasShutdownStarted) return;
-            if (editor != null)
-            {
-                editor.Activate();
-                if (layout) editor.OpenLayout(); else editor.FocusInput();
-                return;
-            }
-            editor = new EditorWindow(saved.Copy(), overlay, delegate(Preferences next) {
+            EnsureNotebook();
+            if (!notes.Flush()) { notes.Reveal(); return; }
+            notes.ShowEditor(notes.Editor ?? new EditorPage(saved.Copy(), overlay, delegate(Preferences next) {
                 next.Save(path);
                 saved = next;
-            }, layout);
-            editor.Closed += delegate {
-                editor = null;
-                if (!exiting && !app.Dispatcher.HasShutdownStarted) overlay.Apply(saved, false);
-            };
-            editor.Show();
-            editor.Activate();
+            }, layout), layout);
         }
         private void DisplayChanged(object sender, EventArgs e) { QueueRefresh(); }
         private void SessionChanged(object sender, SessionSwitchEventArgs e)
@@ -197,6 +218,7 @@ namespace NextThing
         }
         private void Exit()
         {
+            if (notes != null && !notes.Flush()) return;
             exiting = true;
             tray.Visible = false;
             app.Shutdown();
@@ -204,6 +226,7 @@ namespace NextThing
         public void Dispose()
         {
             exiting = true;
+            app.SessionEnding -= SessionEnding;
             SystemEvents.DisplaySettingsChanged -= DisplayChanged;
             SystemEvents.UserPreferenceChanged -= PreferenceChanged;
             SystemEvents.SessionSwitch -= SessionChanged;

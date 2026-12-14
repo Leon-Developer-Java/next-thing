@@ -13,7 +13,7 @@ namespace NextThing
         private const double ScrollSpeed = 40;
         private const double LoopGap = 32;
         private const double BounceEndPause = 1.2;
-        private const double FrameInterval = 1.0 / 60;
+        private const double FrameInterval = 1.0 / 30;
         private static readonly CultureInfo Chinese = CultureInfo.GetCultureInfo("zh-CN");
         private static readonly FontFamily Sans = new FontFamily("Microsoft YaHei UI, Microsoft YaHei, Segoe UI");
         private static readonly FontFamily Song = new FontFamily("SimSun, Microsoft YaHei UI");
@@ -22,6 +22,8 @@ namespace NextThing
         internal bool Overflow { get; private set; }
         internal event EventHandler FitChanged;
         private readonly Stopwatch scroll = new Stopwatch();
+        // Keep the text drawing in WPF's retained scene. Only its offset changes per tick.
+        private readonly TranslateTransform motion = new TranslateTransform();
         private readonly DispatcherTimer frames;
         private string scrollingText;
         private Rect scrollingBounds;
@@ -30,14 +32,21 @@ namespace NextThing
         private int activeHeadPause;
         private double displayScale;
         private double renderedHostScale;
+        private bool hostHidden;
+
+        // A taskbar child can stay IsVisible while Explorer slides the bar off-screen.
+        internal void SetHostHidden(bool hidden)
+        {
+            if (hostHidden == hidden) return;
+            hostHidden = hidden;
+            if (hidden) StopScroll();
+            else InvalidateVisual();
+        }
 
         internal CardFace()
         {
             frames = new DispatcherTimer(DispatcherPriority.Render, Dispatcher);
-            frames.Tick += delegate {
-                frames.Stop();
-                InvalidateVisual();
-            };
+            frames.Tick += delegate { AdvanceScroll(); };
             Loaded += delegate { InvalidateVisual(); };
             Unloaded += delegate { StopScroll(); };
             IsVisibleChanged += delegate {
@@ -98,7 +107,7 @@ namespace NextThing
 
         private string SingleLineText()
         {
-            string message = String.Join(" ", (State.Text ?? "").Split((char[])null, StringSplitOptions.RemoveEmptyEntries));
+            string message = String.Join(" ", State.CurrentTask.Split((char[])null, StringSplitOptions.RemoveEmptyEntries));
             return message.Length == 0 ? "…" : message;
         }
         private FormattedText CompactText(Brush ink, double pixelsPerDip = 0)
@@ -191,6 +200,23 @@ namespace NextThing
         {
             frames.Stop();
             scroll.Reset();
+            motion.X = 0;
+            scrollingText = null;
+        }
+        private void AdvanceScroll()
+        {
+            if (!scroll.IsRunning || hostHidden || !IsLoaded || !IsVisible)
+            {
+                StopScroll();
+                return;
+            }
+            double wait;
+            motion.X = ScrollOffset(activeScrollMode, scrollingWidth, scrollingBounds.Width,
+                scroll.Elapsed.TotalSeconds, activeHeadPause, out wait);
+            // Sleep through the entire pause. Use real elapsed time after any delayed frame.
+            TimeSpan interval = TimeSpan.FromSeconds(Math.Max(FrameInterval, wait));
+            if (frames.Interval != interval) frames.Interval = interval;
+            frames.Start();
         }
         internal static double ScrollOffset(ScrollMode mode, double textWidth, double viewportWidth,
             double seconds, int headPause, out double wait)
@@ -221,39 +247,33 @@ namespace NextThing
             bool overflow = width > body.Width;
             ScrollMode mode = State.Scrolling;
             int headPause = State.HeadPauseSeconds;
-            double elapsed = 0;
-            if (overflow && IsLoaded && IsVisible)
+            if (overflow && !hostHidden && IsLoaded && IsVisible)
             {
-                if (!scroll.IsRunning || scrollingText != State.Text || scrollingBounds != body ||
+                if (!scroll.IsRunning || scrollingText != State.CurrentTask || scrollingBounds != body ||
                     scrollingWidth != width || activeScrollMode != mode || activeHeadPause != headPause)
                 {
-                    scrollingText = State.Text;
+                    scrollingText = State.CurrentTask;
                     scrollingBounds = body;
                     scrollingWidth = width;
                     activeScrollMode = mode;
                     activeHeadPause = headPause;
+                    frames.Stop();
                     scroll.Restart();
                 }
-                elapsed = scroll.Elapsed.TotalSeconds;
+                AdvanceScroll();
             }
             else StopScroll();
-            double wait;
-            double offset = ScrollOffset(mode, width, body.Width, elapsed, headPause, out wait);
-            if (scroll.IsRunning)
-            {
-                frames.Stop();
-                frames.Interval = TimeSpan.FromSeconds(Math.Max(FrameInterval, wait));
-                frames.Start();
-            }
             double y = body.Top + (body.Height - task.Height) / 2;
             dc.PushClip(new RectangleGeometry(body));
-            dc.DrawText(task, new Point(body.X + offset, y));
+            if (overflow) dc.PushTransform(motion);
+            dc.DrawText(task, new Point(body.X, y));
             if (overflow && mode != ScrollMode.Bounce)
             {
                 double repeat = width + LoopGap;
-                double adjacent = offset + (mode == ScrollMode.LoopLeft ? repeat : -repeat);
+                double adjacent = mode == ScrollMode.LoopLeft ? repeat : -repeat;
                 dc.DrawText(task, new Point(body.X + adjacent, y));
             }
+            if (overflow) dc.Pop();
             dc.Pop();
             ReportOverflow(overflow);
         }

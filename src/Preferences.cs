@@ -20,9 +20,19 @@ namespace NextThing
 
     internal sealed class Preferences
     {
-        internal const string FirstText = "点托盘图标，写下下一件事";
+        internal const string FirstText = "点托盘图标，再点齿轮编辑提醒";
         internal const int DefaultHeadPause = 60, MinHeadPause = 1, MaxHeadPause = 3600;
         internal string Text = FirstText;
+
+        internal string CurrentTask
+        {
+            get
+            {
+                foreach (string item in (Text ?? "").Split('；'))
+                    if (!String.IsNullOrWhiteSpace(item)) return item.Trim();
+                return "";
+            }
+        }
         internal int Theme;
         internal int Opacity = 86;
         internal string Monitor = "";

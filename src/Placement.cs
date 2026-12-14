@@ -60,6 +60,8 @@ namespace NextThing
 
         internal static Display Resolve(string device)
         {
+            // (0,0) always lies on the primary screen. Avoid building a list on each tray poll.
+            if (String.IsNullOrEmpty(device)) return At(Point.Empty);
             List<Display> screens = new List<Display>();
             EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, delegate(IntPtr h, IntPtr dc, IntPtr r, IntPtr p)
             {

@@ -4,15 +4,11 @@ using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Interop;
 using System.Windows.Markup;
-using System.Windows.Media;
-using PixelRect = System.Drawing.Rectangle;
-using PixelPoint = System.Drawing.Point;
 
 namespace NextThing
 {
-    internal sealed class EditorWindow : Window
+    internal sealed class EditorPage
     {
         private readonly Preferences draft;
         private readonly OverlayWindow overlay;
@@ -26,31 +22,18 @@ namespace NextThing
         private readonly Button save;
         private string error;
         private bool pauseValid;
-        private bool positioned;
+        private bool active;
+        internal event Action Finished;
 
         internal T Part<T>(string name) where T : FrameworkElement { return (T)Panel.FindName(name); }
 
-        internal EditorWindow(Preferences draft, OverlayWindow overlay, Action<Preferences> persist, bool adjust)
+        internal EditorPage(Preferences draft, OverlayWindow overlay, Action<Preferences> persist, bool adjust)
         {
             this.draft = draft;
             this.overlay = overlay;
             this.persist = persist;
-            Title = "下一件事";
-            FontFamily = new FontFamily("Microsoft YaHei UI, Microsoft YaHei, Segoe UI");
-            FontSize = 14;
-            Language = System.Windows.Markup.XmlLanguage.GetLanguage("zh-CN");
-            WindowStyle = WindowStyle.ToolWindow;
-            ResizeMode = ResizeMode.NoResize;
-            ShowInTaskbar = false;
-            Topmost = true;
-            WindowStartupLocation = WindowStartupLocation.Manual;
-            SizeToContent = SizeToContent.Height;
-            Display display = Native.Resolve(draft.TaskbarLeft ? "" : draft.Monitor);
-            Width = Math.Min(430, display.Work.Width / display.Scale);
             using (Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("NextThing.Editor.xaml"))
                 Panel = (FrameworkElement)XamlReader.Load(stream);
-            Panel.MaxHeight = Math.Max(100, display.Work.Height / display.Scale - 50);
-            Content = Panel;
             task = Part<TextBox>("Task");
             headPause = Part<TextBox>("HeadPause");
             alpha = Part<Slider>("Alpha");
@@ -81,17 +64,6 @@ namespace NextThing
             };
             save.Click += delegate { SaveDraft(); };
             Part<Button>("Cancel").Click += delegate { Close(); };
-            overlay.Face.FitChanged += FitChanged;
-            Closed += delegate { overlay.Face.FitChanged -= FitChanged; };
-            ContentRendered += delegate {
-                PlaceNearOverlay();
-                positioned = true;
-                if (!adjust) FocusInput();
-            };
-            SizeChanged += delegate {
-                if (positioned) Dispatcher.BeginInvoke(new Action(KeepOnScreen));
-            };
-            PreviewKeyDown += Keys;
             SetTaskbarMode(draft.TaskbarLeft);
         }
 
@@ -121,35 +93,26 @@ namespace NextThing
             Preview();
         }
 
-        private void KeepOnScreen()
+        internal void Resume()
         {
-            if (!IsVisible) return;
-            IntPtr handle = new WindowInteropHelper(this).Handle;
-            PixelRect box = Native.Bounds(handle);
-            Display screen = Native.At(new PixelPoint(box.Left + box.Width / 2, box.Top + box.Height / 2));
-            PixelRect inside = Placement.MoveTo(box.Location, box.Size, screen);
-            if (inside != box) Native.Place(handle, inside);
+            if (active) return;
+            active = true;
+            overlay.Face.FitChanged += FitChanged;
+            Preview();
         }
-        private void PlaceNearOverlay()
+
+        internal void Suspend()
         {
-            IntPtr handle = new WindowInteropHelper(this).Handle;
-            Display screen = Native.Resolve(draft.TaskbarLeft ? "" : draft.Monitor);
-            PixelRect card = Native.Bounds(overlay.DisplayHandle);
-            int gap = screen.Px(14), w = screen.Px(ActualWidth), h = screen.Px(ActualHeight);
-            int x = card.Left - gap - w, y = card.Bottom - h;
-            if (draft.TaskbarLeft) { x = card.Left; y = card.Top - gap - h; }
-            else if (x < screen.Work.Left)
-            {
-                if (card.Right + gap + w <= screen.Work.Right) x = card.Right + gap;
-                else
-                {
-                    x = card.Left;
-                    y = card.Top - gap - h;
-                    if (y < screen.Work.Top) y = card.Bottom + gap;
-                }
-            }
-            Native.Place(handle, Placement.MoveTo(new PixelPoint(x, y), new System.Drawing.Size(w, h), screen));
+            active = false;
+            overlay.Face.FitChanged -= FitChanged;
         }
+
+        internal void Close()
+        {
+            Suspend();
+            if (Finished != null) Finished();
+        }
+
         private void Preview()
         {
             error = null;
@@ -165,8 +128,8 @@ namespace NextThing
             Part<TextBlock>("Count").Text = task.Text.Length + " / " + task.MaxLength;
             bool adjust = layout.IsChecked == true;
             Part<StackPanel>("LayoutTools").Visibility = adjust ? Visibility.Visible : Visibility.Collapsed;
-            overlay.Apply(draft, adjust);
-            save.IsEnabled = pauseValid && !String.IsNullOrWhiteSpace(task.Text);
+            if (active) overlay.Apply(draft, adjust);
+            save.IsEnabled = pauseValid && !String.IsNullOrWhiteSpace(draft.CurrentTask);
             UpdateNotice();
         }
         private void FitChanged(object sender, EventArgs e) { UpdateNotice(); }
@@ -176,14 +139,14 @@ namespace NextThing
             string message = error;
             if (message == null && !pauseValid)
                 message = "句首停顿请输入 " + Preferences.MinHeadPause + " 至 " + Preferences.MaxHeadPause + " 秒之间的整数。";
-            if (message == null && String.IsNullOrWhiteSpace(draft.Text)) message = "写下一件要做的事，就能保存。";
+            if (message == null && String.IsNullOrWhiteSpace(draft.CurrentTask)) message = "写下一件要做的事，就能保存。";
             Part<TextBlock>("ScrollHint").Text = overlay.Face.Overflow
                 ? "当前提醒超出宽度，每次回到句首时暂停，再继续滚动。"
                 : "文字超出显示宽度时才会滚动。";
             notice.Text = message ?? "";
             notice.Visibility = message == null ? Visibility.Collapsed : Visibility.Visible;
         }
-        private void Keys(object sender, KeyEventArgs e)
+        internal void Keys(object sender, KeyEventArgs e)
         {
             // An IME owns its composition keys. Plain Enter remains available for a line break.
             if (e.Key == Key.ImeProcessed) return;
